@@ -1280,6 +1280,12 @@ pub fn main_set_env(key: String, value: Option<String>) -> SyncReturn<()> {
 }
 
 pub fn main_set_local_option(key: String, value: String) {
+    #[cfg(target_os = "windows")]
+    if key.eq(keys::OPTION_START_WITH_WINDOWS) {
+        if let Err(err) = crate::platform::windows::set_run_at_startup(value == "Y") {
+            log::warn!("failed to update start with Windows: {}", err);
+        }
+    }
     let is_texture_render_key = key.eq(keys::OPTION_TEXTURE_RENDER);
     let is_d3d_render_key = key.eq(keys::OPTION_ALLOW_D3D_RENDER);
     set_local_option(key, value.clone());

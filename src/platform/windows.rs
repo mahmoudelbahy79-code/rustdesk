@@ -5016,6 +5016,27 @@ pub(super) fn get_pids_with_first_arg_by_wmic<S1: AsRef<str>, S2: AsRef<str>>(
         .unwrap_or_default()
 }
 
+
+pub fn set_run_at_startup(enable: bool) -> ResultType<()> {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let (key, _) = hkcu.create_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Run")?;
+    let value_name = crate::get_app_name().to_string();
+    if enable {
+        let exe = std::env::current_exe()?;
+        let command = format!("\"{}\"", exe.to_string_lossy());
+        key.set_value(&value_name, &command)?;
+        log::info!("start with Windows enabled: {}", command);
+    } else {
+        match key.delete_value(&value_name) {
+            Ok(_) => log::info!("start with Windows disabled"),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(())
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;

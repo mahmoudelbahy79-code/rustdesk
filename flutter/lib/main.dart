@@ -159,7 +159,15 @@ void runMainApp(bool startService) async {
     // Check the startup argument, if we successfully handle the argument, we keep the main window hidden.
     final handledByUniLinks = await initUniLinks();
     debugPrint("handled by uni links: $handledByUniLinks");
-    if (handledByUniLinks || handleUriLink(cmdArgs: kBootArgs)) {
+    // Background mode: the window starts hidden and the tray icon opens it.
+    // The tray process is only started by the installed build, so do not hide
+    // the window when there would be no tray icon to open it again.
+    final startInBackground =
+        bind.mainGetLocalOption(key: "start-in-background") == 'Y' &&
+            (!isWindows || bind.mainIsInstalled());
+    if (handledByUniLinks ||
+        handleUriLink(cmdArgs: kBootArgs) ||
+        startInBackground) {
       windowManager.hide();
     } else {
       windowManager.show();

@@ -530,6 +530,21 @@ class _GeneralState extends State<_General> {
       if (!isWeb && isWindows && !incomingOnly)
         _OptionCheckBox(
           context,
+          'start-in-background',
+          'start-in-background',
+          isServer: false,
+          trailing: const InfoTooltipIcon(tipKey: 'start-in-background-tip'),
+        ),
+      if (!isWeb && isWindows && !incomingOnly)
+        _OptionCheckBox(
+          context,
+          'start-with-windows',
+          'start-with-windows',
+          isServer: false,
+        ),
+      if (!isWeb && isWindows && !incomingOnly)
+        _OptionCheckBox(
+          context,
           'Enable Unicode input',
           kOptionAllowUnicodeInput,
           isServer: false,
