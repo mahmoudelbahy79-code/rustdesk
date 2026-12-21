@@ -47,12 +47,14 @@ fn open(stored: &str) -> Option<String> {
 /// Windows refuses to seal it, which would otherwise leave the machine without a secret.
 fn store(plain: &str) {
     #[cfg(windows)]
-    match crate::dpapi::seal(plain) {
-        Some(sealed) => {
-            Config::set_option("time-lock-secret".to_owned(), sealed);
-            return;
+    {
+        match crate::dpapi::seal(plain) {
+            Some(sealed) => {
+                Config::set_option("time-lock-secret".to_owned(), sealed);
+                return;
+            }
+            None => log::warn!("daily password: DPAPI refused, storing the secret in plain text"),
         }
-        None => log::warn!("daily password: DPAPI refused, storing the secret in plain text"),
     }
     Config::set_option("time-lock-secret".to_owned(), plain.to_owned());
 }
@@ -63,8 +65,10 @@ fn secret() -> String {
         if let Some(plain) = open(&stored) {
             // A secret written by an older build, or set by hand, is sealed from now on.
             #[cfg(windows)]
-            if !crate::dpapi::is_sealed(&stored) {
-                store(&plain);
+            {
+                if !crate::dpapi::is_sealed(&stored) {
+                    store(&plain);
+                }
             }
             return plain;
         }

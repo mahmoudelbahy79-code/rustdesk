@@ -5,7 +5,6 @@
 //! gets an empty string and the app stays closed.
 
 use std::cell::RefCell;
-use winapi::shared::minwindef::{LPARAM, WPARAM};
 use winapi::shared::windef::HWND;
 use winapi::um::winuser::*;
 
@@ -26,11 +25,11 @@ pub fn ask_password(prompt: &str, machine_id: &str, title: &str) -> String {
             template.as_ptr() as *const DLGTEMPLATE,
             std::ptr::null_mut(),
             Some(dialog_proc),
-            &mut outcome as *mut isize as LPARAM,
+            &mut outcome as *mut isize as isize,
         )
     };
     if shown == 0 || shown == -1 {
-        log::warn!("the password dialog could not be shown ({shown})");
+        hbb_common::log::warn!("the password dialog could not be shown ({shown})");
         return String::new();
     }
     ENTERED.with(|e| e.borrow().clone())
@@ -39,8 +38,8 @@ pub fn ask_password(prompt: &str, machine_id: &str, title: &str) -> String {
 unsafe extern "system" fn dialog_proc(
     hwnd: HWND,
     msg: u32,
-    wparam: WPARAM,
-    _lparam: LPARAM,
+    wparam: usize,
+    _lparam: isize,
 ) -> isize {
     match msg {
         WM_INITDIALOG => {

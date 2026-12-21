@@ -30,11 +30,11 @@ fn empty_blob() -> DATA_BLOB {
 
 /// Encrypts a secret for storage, or returns None when DPAPI refuses.
 pub fn seal(plain: &str) -> Option<String> {
-    let input = blob_from(plain.as_bytes());
+    let mut input = blob_from(plain.as_bytes());
     let mut output = empty_blob();
     let ok = unsafe {
         CryptProtectData(
-            &input,
+            &mut input,
             std::ptr::null(),
             std::ptr::null_mut(),
             std::ptr::null_mut(),
@@ -63,11 +63,11 @@ pub fn is_sealed(stored: &str) -> bool {
 pub fn unseal(stored: &str) -> Option<String> {
     let encoded = stored.strip_prefix(PREFIX)?;
     let bytes = crate::decode64(encoded).ok()?;
-    let input = blob_from(&bytes);
+    let mut input = blob_from(&bytes);
     let mut output = empty_blob();
     let ok = unsafe {
         CryptUnprotectData(
-            &input,
+            &mut input,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
             std::ptr::null_mut(),
