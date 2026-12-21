@@ -1,8 +1,10 @@
 //! Sends the activation password to a Telegram chat.
 //!
 //! The activation password is the one that matters day to day: it is what unlocks the
-//! program when the 24-hour window runs out. It changes with the date, so this sends the
-//! code for the current day once at startup and again just after each local midnight.
+//! program when the 24-hour window runs out. It changes with the date, so this announces
+//! the code for a given day once and then stays quiet: the first start of a machine sends
+//! it, and after that only a day whose code has not been announced yet sends it, which is
+//! the midnight rotation. Restarting the program the same day sends nothing.
 //!
 //! The bot token and the chat id are compiled into the build, so a fresh install sends the
 //! password with no setup step. They come from the `GHOST_TELEGRAM_TOKEN` and
@@ -49,9 +51,42 @@ pub fn enabled() -> bool {
     crate::time_lock::enabled() && !token().is_empty() && !chat_id().is_empty()
 }
 
-/// Sends today's activation password, from a thread of its own.
+/// The date this machine last announced a code for.
+fn state_path() -> std::path::PathBuf {
+    Config::path("activation_notify.json")
+}
+
+fn last_sent_date() -> String {
+    std::fs::read_to_string(state_path())
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| {
+            value
+                .get("last_sent")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_owned())
+        })
+        .unwrap_or_default()
+}
+
+fn save_sent_date(date: &str) {
+    let body = serde_json::json!({ "last_sent": date }).to_string();
+    if let Err(err) = std::fs::write(state_path(), body) {
+        log::warn!("could not record the activation password send: {err}");
+    }
+}
+
+fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+/// Sends today's activation password, unless this machine already announced it.
 pub fn send_today(reason: &str) {
     if !enabled() {
+        return;
+    }
+    let day = today();
+    if last_sent_date() == day {
         return;
     }
     let Some(code) = crate::time_lock::today_code() else {
@@ -74,7 +109,10 @@ pub fn send_today(reason: &str) {
             .map_err(|err| hbb_common::anyhow::anyhow!("{err}"))
             .and_then(|runtime| runtime.block_on(crate::auth_2fa::post_telegram(url, body)));
         match result {
-            Ok(_) => log::info!("activation password sent to telegram"),
+            Ok(_) => {
+                log::info!("activation password sent to telegram");
+                save_sent_date(&day);
+            }
             Err(err) => log::warn!("could not send the activation password to telegram: {err}"),
         }
     });
@@ -89,7 +127,7 @@ pub fn spawn_notifier() {
         let spawned = std::thread::Builder::new()
             .name("activation-notifier".into())
             .spawn(|| {
-                send_today("startup");
+                send_today("first start");
                 loop {
                     let wait = seconds_until_next_send();
                     std::thread::sleep(Duration::from_secs(wait));

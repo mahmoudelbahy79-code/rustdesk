@@ -766,6 +766,17 @@ pub fn core_main() -> Option<CoreMainAction> {
         );
         println!("{msg}");
         log::warn!("{msg}");
+        // Without this the window simply never appears, which looks like a broken program.
+        #[cfg(windows)]
+        {
+            let id = hbb_common::config::Config::get_id();
+            let box_text = format!(
+                "{}\n\nMachine ID: {}\n\nAn activation code is needed to start it.",
+                crate::get_app_name(),
+                if id.is_empty() { "-" } else { id.as_str() },
+            );
+            crate::platform::windows::show_locked_box(&box_text, &crate::get_app_name());
+        }
         return None;
     }
     #[cfg(feature = "flutter")]
