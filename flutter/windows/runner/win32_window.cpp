@@ -172,8 +172,13 @@ bool Win32Window::CreateAndShow(const std::wstring& title,
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
 
-  HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+  // A tool window never gets a taskbar button, which is what this app wants: the window
+  // is opened by hand when needed and lives in the background otherwise. DeleteTab below
+  // only removes a button that already exists, so the style is what keeps it from ever
+  // appearing.
+  const DWORD ex_style = showOnTaskBar ? 0 : WS_EX_TOOLWINDOW;
+  HWND window = CreateWindowEx(
+      ex_style, window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
       Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
       Scale(size.width, scale_factor), Scale(size.height, scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);
