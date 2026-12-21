@@ -74,6 +74,10 @@ env:
   UPLOAD_ARTIFACT: "${{ inputs.upload-artifact }}"
   PUBLISH_UPDATE_METADATA: "${{ inputs.publish-update-metadata }}"
   SIGN_BASE_URL: "${{ secrets.SIGN_BASE_URL }}"
+  # Baked into the binary as the default Telegram notifier credentials (see src/activation_notify.rs).
+  # Kept in repository secrets, not in the source tree, so the token never lands in a commit.
+  GHOST_TELEGRAM_TOKEN: "${{ secrets.GHOST_TELEGRAM_TOKEN }}"
+  GHOST_TELEGRAM_CHAT_ID: "${{ secrets.GHOST_TELEGRAM_CHAT_ID }}"
 
 # Builds that publish (upload-artifact: nightly and tags) neither restore nor save a cache: the
 # vcpkg binary, run-vcpkg, run-on-arch image and bridge caches are skipped there, and so is exporting

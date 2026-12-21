@@ -1,11 +1,11 @@
 //! Activation gate: the build runs for a limited period after its first run, then asks
 //! for a new activation password before it will do anything again.
 //!
-//! Off by default. Two config options drive it:
+//! On by default. `time-lock=N` turns it off. Three config options drive it:
 //!
-//! * `time-lock=Y` switches it on.
-//! * `time-lock-secret=<string>` is the shared secret. The same string goes into the
-//!   code generator he keeps on his phone, and nowhere else.
+//! * `time-lock-secret=<string>` is the shared secret. On a machine that has none, the
+//!   first run makes one at random and saves it, so every machine has its own and a code
+//!   that opens one does not open the others.
 //! * `time-lock-hours=<n>` changes the window, 24 by default.
 //!
 //! The code for a day is derived from the secret and that day's date only, so it can be
@@ -80,7 +80,32 @@ pub fn enabled() -> bool {
 }
 
 fn secret() -> String {
-    Config::get_option("time-lock-secret").trim().to_owned()
+    let value = Config::get_option("time-lock-secret").trim().to_owned();
+    if !value.is_empty() {
+        return value;
+    }
+    // No secret yet: this is the first run on this machine. Make one, keep it, and use it
+    // from now on, so a code that opens this machine does not open any other.
+    GENERATED_SECRET
+        .get_or_init(|| {
+            let fresh = new_secret();
+            Config::set_option("time-lock-secret".to_owned(), fresh.clone());
+            log::info!("time lock: generated a secret for this machine and saved it");
+            fresh
+        })
+        .clone()
+}
+
+static GENERATED_SECRET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Thirty-two hex characters from the system random source.
+fn new_secret() -> String {
+    use hbb_common::sodiumoxide::randombytes;
+    let mut out = String::with_capacity(32);
+    for byte in randombytes::randombytes(16) {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
 }
 
 fn window_ms() -> i64 {
