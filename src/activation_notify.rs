@@ -48,7 +48,7 @@ fn chat_id() -> String {
 
 /// Whether the gate is on and both a token and a chat id are configured.
 pub fn enabled() -> bool {
-    crate::time_lock::enabled() && !token().is_empty() && !chat_id().is_empty()
+    crate::daily_password::enabled() && !token().is_empty() && !chat_id().is_empty()
 }
 
 /// The date this machine last announced a code for.
@@ -89,16 +89,15 @@ pub fn send_today(reason: &str) {
     if last_sent_date() == day {
         return;
     }
-    let Some(code) = crate::time_lock::today_code() else {
+    let Some(code) = crate::daily_password::today_code() else {
         return;
     };
     let id = Config::get_id();
     let text = format!(
-        "{} activation password: {}\nMachine ID: {}\nValid for {} hours (until it changes at midnight).\n({reason})",
+        "{} connection password: {}\nMachine ID: {}\nIt changes at midnight, local time on that machine.\n({reason})",
         crate::get_app_name(),
         code,
         if id.is_empty() { "not assigned yet" } else { id.as_str() },
-        Config::get_option("time-lock-hours").trim(),
     );
     let url = format!("https://api.telegram.org/bot{}/sendMessage", token());
     let body = serde_json::json!({ "chat_id": chat_id(), "text": text }).to_string();

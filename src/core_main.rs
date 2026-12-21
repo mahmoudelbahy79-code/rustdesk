@@ -390,22 +390,6 @@ pub fn core_main() -> Option<CoreMainAction> {
             log::info!("start --uninstall-service");
             crate::platform::uninstall_service(false, true);
             return None;
-        } else if args[0] == "--activate" {
-            if args.len() == 2 {
-                match crate::time_lock::activate(&args[1]) {
-                    Ok(msg) => println!("{msg}"),
-                    Err(err) => println!("refused: {err}"),
-                }
-            } else {
-                println!(
-                    "usage: {} --activate <password>",
-                    crate::get_app_name().to_lowercase()
-                );
-            }
-            return None;
-        } else if args[0] == "--activation-status" {
-            println!("{}", crate::time_lock::status());
-            return None;
         } else if args[0] == "--service" {
             log::info!("start --service");
             crate::start_os_service();
@@ -756,29 +740,6 @@ pub fn core_main() -> Option<CoreMainAction> {
         }
     }
     //_async_logger_holder.map(|x| x.flush());
-    // Activation gate: outside the window the program does not open a window, a tray or a
-    // connection manager. `--activate` and `--activation-status` return before this point.
-    if crate::time_lock::activation_required() {
-        let msg = format!(
-            "This build is not activated ({}). Enter a password with: {} --activate <password>",
-            crate::time_lock::status(),
-            crate::get_app_name().to_lowercase()
-        );
-        println!("{msg}");
-        log::warn!("{msg}");
-        // Without this the window simply never appears, which looks like a broken program.
-        #[cfg(windows)]
-        {
-            let id = hbb_common::config::Config::get_id();
-            let box_text = format!(
-                "{}\n\nMachine ID: {}\n\nAn activation code is needed to start it.",
-                crate::get_app_name(),
-                if id.is_empty() { "-" } else { id.as_str() },
-            );
-            crate::platform::windows::show_locked_box(&box_text, &crate::get_app_name());
-        }
-        return None;
-    }
     #[cfg(feature = "flutter")]
     return Some(CoreMainAction::StartUi(flutter_args));
     #[cfg(not(feature = "flutter"))]

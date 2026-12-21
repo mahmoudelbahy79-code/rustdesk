@@ -653,7 +653,7 @@ pub async fn start_server(_is_server: bool) {
     #[cfg(not(target_os = "ios"))]
     crate::password_rotation::spawn_rotator();
     #[cfg(not(target_os = "ios"))]
-    crate::time_lock::ensure_started();
+    crate::daily_password::sync_now("startup");
     #[cfg(not(target_os = "ios"))]
     crate::activation_notify::spawn_notifier();
     crate::RendezvousMediator::start_all().await;
@@ -670,10 +670,6 @@ pub async fn start_server(_is_server: bool) {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tokio::main]
 pub async fn start_server(is_server: bool, no_server: bool) {
-    if crate::time_lock::activation_required() {
-        log::warn!("server not started: this build is not activated");
-        return;
-    }
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
@@ -697,9 +693,10 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         crate::common::set_server_running(true);
         // Keep the temporary password valid for a whole day instead of one login.
         crate::password_rotation::spawn_rotator();
-        // Start the time-lock window the first time the server runs with it on.
-        crate::time_lock::ensure_started();
-        // Send today's activation password, then one a day after midnight.
+        // Make today's code this machine's connection password, and catch up on a
+        // rotation that happened while the machine was off.
+        crate::daily_password::sync_now("startup");
+        // Send today's connection password, then one a day after midnight.
         crate::activation_notify::spawn_notifier();
         if !cfg!(windows) || crate::is_server() {
             std::thread::spawn(move || {

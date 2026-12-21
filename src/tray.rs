@@ -10,10 +10,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub fn start_tray() {
-    if crate::time_lock::activation_required() {
-        log::warn!("not starting the tray: this build is not activated");
-        return;
-    }
     if crate::common::is_headless() {
         log::info!("headless mode: no tray icon");
         return;

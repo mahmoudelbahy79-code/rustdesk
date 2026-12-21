@@ -47,7 +47,7 @@ mod trusted_devices;
 #[cfg(not(target_os = "ios"))]
 mod approved_devices;
 #[cfg(not(target_os = "ios"))]
-mod time_lock;
+mod daily_password;
 #[cfg(not(target_os = "ios"))]
 mod activation_notify;
 #[cfg(not(target_os = "ios"))]

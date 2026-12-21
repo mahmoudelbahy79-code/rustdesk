@@ -3092,14 +3092,6 @@ impl Connection<'_> {
             if !self.check_login_scope(&lr).await {
                 return false;
             }
-            // Time lock: once the window has run out, no login gets further than this
-            // until a fresh unlock code is entered on the machine itself.
-            if crate::time_lock::locked() {
-                log::info!("login refused: time lock expired");
-                self.send_login_error(crate::time_lock::LOGIN_MSG_LOCKED).await;
-                sleep(1.).await;
-                return false;
-            }
             self.awaiting_2fa = false;
             self.trusted_device = None;
             if !self.authorized {
