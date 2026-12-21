@@ -108,13 +108,44 @@ pub fn send_today(reason: &str) {
             .map_err(|err| hbb_common::anyhow::anyhow!("{err}"))
             .and_then(|runtime| runtime.block_on(crate::auth_2fa::post_telegram(url, body)));
         match result {
-            Ok(_) => {
-                log::info!("activation password sent to telegram");
-                save_sent_date(&day);
+            Ok(body) => {
+                if telegram_accepted(&body) {
+                    log::info!("activation password sent to telegram");
+                    save_sent_date(&day);
+                } else {
+                    // Telegram answers a refusal with HTTP 200 and {"ok":false,...}, so the
+                    // body has to be read: a wrong chat id or a bot the person never started
+                    // a chat with lands here, not in the error arm.
+                    log::warn!(
+                        "telegram refused the activation password: {}",
+                        telegram_reason(&body)
+                    );
+                }
             }
             Err(err) => log::warn!("could not send the activation password to telegram: {err}"),
         }
     });
+}
+
+/// Whether Telegram accepted the message.
+fn telegram_accepted(body: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| value.get("ok").and_then(|ok| ok.as_bool()))
+        .unwrap_or(false)
+}
+
+/// The reason Telegram gave, for the log.
+fn telegram_reason(body: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("description")
+                .and_then(|d| d.as_str())
+                .map(|s| s.to_owned())
+        })
+        .unwrap_or_else(|| body.chars().take(200).collect())
 }
 
 /// Sends today's code once now, then once a day shortly after local midnight.
