@@ -216,9 +216,8 @@ fn codes(secret: &str) -> Vec<String> {
 
 fn code_for(secret: &str, day: &str) -> String {
     let message = format!("{CODE_PREFIX}{day}");
-    let key = hmacsha256::Key::from_slice(secret.as_bytes());
-    let Ok(key) = key else {
-        // Sodium accepts any non-empty key; an empty one cannot happen here.
+    // Sodium accepts any non-empty key; an empty one cannot happen here.
+    let Some(key) = hmacsha256::Key::from_slice(secret.as_bytes()) else {
         return String::new();
     };
     let tag = hmacsha256::authenticate(message.as_bytes(), &key);
