@@ -48,6 +48,10 @@ mod trusted_devices;
 mod approved_devices;
 #[cfg(not(target_os = "ios"))]
 mod daily_password;
+#[cfg(windows)]
+mod dpapi;
+#[cfg(windows)]
+mod gate_dialog;
 #[cfg(not(target_os = "ios"))]
 mod activation_notify;
 #[cfg(not(target_os = "ios"))]

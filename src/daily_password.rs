@@ -28,17 +28,54 @@ pub fn enabled() -> bool {
     Config::get_bool_option("time-lock")
 }
 
+/// Reads the stored secret, which is a DPAPI blob on Windows and plain text elsewhere.
+#[cfg(windows)]
+fn open(stored: &str) -> Option<String> {
+    if crate::dpapi::is_sealed(stored) {
+        crate::dpapi::unseal(stored)
+    } else {
+        Some(stored.to_owned())
+    }
+}
+
+#[cfg(not(windows))]
+fn open(stored: &str) -> Option<String> {
+    Some(stored.to_owned())
+}
+
+/// Saves the secret, sealed with DPAPI on Windows. Falls back to plain text only when
+/// Windows refuses to seal it, which would otherwise leave the machine without a secret.
+fn store(plain: &str) {
+    #[cfg(windows)]
+    match crate::dpapi::seal(plain) {
+        Some(sealed) => {
+            Config::set_option("time-lock-secret".to_owned(), sealed);
+            return;
+        }
+        None => log::warn!("daily password: DPAPI refused, storing the secret in plain text"),
+    }
+    Config::set_option("time-lock-secret".to_owned(), plain.to_owned());
+}
+
 fn secret() -> String {
-    let value = Config::get_option("time-lock-secret").trim().to_owned();
-    if !value.is_empty() {
-        return value;
+    let stored = Config::get_option("time-lock-secret").trim().to_owned();
+    if !stored.is_empty() {
+        if let Some(plain) = open(&stored) {
+            // A secret written by an older build, or set by hand, is sealed from now on.
+            #[cfg(windows)]
+            if !crate::dpapi::is_sealed(&stored) {
+                store(&plain);
+            }
+            return plain;
+        }
+        log::warn!("daily password: the stored secret could not be opened on this machine");
     }
     // No secret yet: this is the first run on this machine. Make one, keep it, and use it
     // from now on, so a code that opens this machine does not open any other.
     GENERATED_SECRET
         .get_or_init(|| {
             let fresh = new_secret();
-            Config::set_option("time-lock-secret".to_owned(), fresh.clone());
+            store(&fresh);
             log::info!("daily password: generated a secret for this machine and saved it");
             fresh
         })
@@ -112,12 +149,16 @@ pub fn gate_passes() -> bool {
         return true;
     };
     let id = Config::get_id();
-    let prompt = if id.is_empty() {
-        "Enter today's password:".to_owned()
+    let id_line = if id.is_empty() {
+        "Machine ID: not assigned yet".to_owned()
     } else {
-        format!("Enter today's password:\n\nMachine ID: {id}")
+        format!("Machine ID: {id}")
     };
-    let entered = crate::platform::windows::ask_password(&prompt, &crate::get_app_name());
+    let entered = crate::gate_dialog::ask_password(
+        "Enter today's password:",
+        &id_line,
+        &crate::get_app_name(),
+    );
     if !entered.trim().is_empty() && normalize(&entered) == normalize(&code) {
         mark_unlocked(&day);
         log::info!("daily password: the app was opened for {day}");
