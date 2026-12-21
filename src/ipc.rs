@@ -1037,7 +1037,17 @@ async fn handle(data: Data, stream: &mut Connection) {
                         None
                     };
                 } else if name == "hide_cm" {
-                    value = if crate::hbbs_http::sync::is_pro() || crate::common::is_custom_client()
+                    // `headless=Y` asks for a host with no visible UI, so the
+                    // connection-manager window must not appear when a session comes in.
+                    // Only honoured when sessions are accepted by password alone: the
+                    // accept prompt lives in that window, so hiding it while click
+                    // approval is on would leave an incoming session unanswerable.
+                    let headless = crate::common::is_headless()
+                        && hbb_common::password_security::approve_mode()
+                            == hbb_common::password_security::ApproveMode::Password;
+                    value = if headless {
+                        Some("true".to_owned())
+                    } else if crate::hbbs_http::sync::is_pro() || crate::common::is_custom_client()
                     {
                         Some(hbb_common::password_security::hide_cm().to_string())
                     } else {
@@ -1105,6 +1115,20 @@ async fn handle(data: Data, stream: &mut Connection) {
                         );
                         return;
                     }
+                } else if matches!(
+                    name.as_str(),
+                    "headless"
+                        | "approve-once-per-device"
+                        | "time-lock"
+                        | "time-lock-secret"
+                        | "time-lock-hours"
+                        | "telegram-bot-token"
+                        | "telegram-chat-id"
+                ) {
+                    // Options this build adds have no entry in the upstream option table, and
+                    // the write path below ignores names it does not know. Without this they
+                    // could only be set by hand-editing the config file.
+                    Config::set_option(name.clone(), value);
                 } else if name == "voice-call-input" {
                     crate::audio_service::set_voice_call_input_device(Some(value), true);
                 } else if name == "unlock-pin" {

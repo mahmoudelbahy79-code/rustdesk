@@ -43,6 +43,7 @@ fn finish_macos_update(result: hbb_common::ResultType<()>) -> Option<CoreMainAct
 /// If it returns [`Some`], the action determines whether to start the UI or report failure.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn core_main() -> Option<CoreMainAction> {
+    crate::common::apply_product_name();
     // Before global_init: with drm its is_x11() can read Config (allow-drm-capture), and Config
     // loads from a path named after the custom client's app name. global_init's first two steps
     // run first, for the custom client: its signature check uses libsodium, and the probe child
@@ -388,6 +389,22 @@ pub fn core_main() -> Option<CoreMainAction> {
         } else if args[0] == "--uninstall-service" {
             log::info!("start --uninstall-service");
             crate::platform::uninstall_service(false, true);
+            return None;
+        } else if args[0] == "--activate" {
+            if args.len() == 2 {
+                match crate::time_lock::activate(&args[1]) {
+                    Ok(msg) => println!("{msg}"),
+                    Err(err) => println!("refused: {err}"),
+                }
+            } else {
+                println!(
+                    "usage: {} --activate <password>",
+                    crate::get_app_name().to_lowercase()
+                );
+            }
+            return None;
+        } else if args[0] == "--activation-status" {
+            println!("{}", crate::time_lock::status());
             return None;
         } else if args[0] == "--service" {
             log::info!("start --service");
@@ -739,6 +756,18 @@ pub fn core_main() -> Option<CoreMainAction> {
         }
     }
     //_async_logger_holder.map(|x| x.flush());
+    // Activation gate: outside the window the program does not open a window, a tray or a
+    // connection manager. `--activate` and `--activation-status` return before this point.
+    if crate::time_lock::activation_required() {
+        let msg = format!(
+            "This build is not activated ({}). Enter a password with: {} --activate <password>",
+            crate::time_lock::status(),
+            crate::get_app_name().to_lowercase()
+        );
+        println!("{msg}");
+        log::warn!("{msg}");
+        return None;
+    }
     #[cfg(feature = "flutter")]
     return Some(CoreMainAction::StartUi(flutter_args));
     #[cfg(not(feature = "flutter"))]

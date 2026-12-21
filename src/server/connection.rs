@@ -2034,10 +2034,17 @@ impl Connection<'_> {
         self.lr.trusted_device_v2_token.clear();
         self.authorized = true;
         self.unauthorized_id = None;
-        // One-time means gone once it has let a peer in, not once that peer
-        // leaves. This session's later logins come in on the password the
-        // session remembers, so they are not affected.
-        password::update_temporary_password();
+        // First successful authorization from this controller: remember it, so later
+        // connections from it need no prompt (`approve-once-per-device`).
+        crate::approved_devices::remember(
+            &self.lr.my_id,
+            &self.lr.hwid,
+            &self.lr.my_name,
+            &self.lr.my_platform,
+        );
+        // The temporary password is no longer rotated here: it stays valid until
+        // the daily rotation in `crate::password_rotation`, so one
+        // password keeps working for the whole day.
         // Releases the budget `check_id_whitelist` charges against this address: only a peer
         // that got this far proved more than a self-reported id.
         self.clear_id_whitelist_failures();
@@ -3085,6 +3092,14 @@ impl Connection<'_> {
             if !self.check_login_scope(&lr).await {
                 return false;
             }
+            // Time lock: once the window has run out, no login gets further than this
+            // until a fresh unlock code is entered on the machine itself.
+            if crate::time_lock::locked() {
+                log::info!("login refused: time lock expired");
+                self.send_login_error(crate::time_lock::LOGIN_MSG_LOCKED).await;
+                sleep(1.).await;
+                return false;
+            }
             self.awaiting_2fa = false;
             self.trusted_device = None;
             if !self.authorized {
@@ -3217,7 +3232,25 @@ impl Connection<'_> {
                 crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon();
 
-            if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
+            // At the logon/lock screen with the logon-screen password option on, keep
+            // requiring the password: a remembered device must not become a way in there.
+            let approved_silent = !allow_logon_screen_password
+                && crate::approved_devices::is_approved(&lr.my_id, &lr.hwid);
+            if approved_silent {
+                // This controller was approved before: let it in with no prompt and no
+                // password. Turning `approve-once-per-device` off restores the prompt.
+                log::info!(
+                    "approved device {} ({}) connected without a prompt",
+                    lr.my_id,
+                    lr.my_name
+                );
+                self.require_2fa.take();
+                if !self.send_logon_response_and_keep_alive().await {
+                    return false;
+                }
+                self.try_start_cm(lr.my_id, lr.my_name, self.authorized);
+                return true;
+            } else if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
                 || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
             {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]

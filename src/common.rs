@@ -128,7 +128,23 @@ pub fn init_sodium() {
     }
 }
 
+/// Product name this build presents everywhere a person can see it: window titles, the
+/// tray tooltip, the Windows service, the installer, and the folders it keeps its config and
+/// logs in. It is applied at startup instead of at compile time so the patch stays inside
+/// `src/` and never has to touch the shared `hbb_common` submodule.
+pub const PRODUCT_NAME: &str = "Ghost";
+
+/// Renames the product for this process. A signed `custom.txt` that sets `app-name` still
+/// wins, because it is read after this runs.
+pub fn apply_product_name() {
+    let mut name = hbb_common::config::APP_NAME.write().unwrap();
+    if *name != PRODUCT_NAME {
+        *name = PRODUCT_NAME.to_owned();
+    }
+}
+
 pub fn global_init() -> bool {
+    apply_product_name();
     init_sodium();
     #[cfg(all(target_os = "linux", feature = "drm"))]
     crate::platform::linux::dispatch_wayland_display_probe();
@@ -2735,6 +2751,22 @@ pub fn get_builtin_option(key: &str) -> String {
 #[inline]
 pub fn is_custom_client() -> bool {
     get_app_name() != "RustDesk"
+}
+
+/// `headless=Y` in the config asks for a host with no visible UI.
+///
+/// It suppresses the tray icon and keeps the connection-manager window hidden when a
+/// session comes in. Nothing else changes: the server, the peer ID and the passwords
+/// stay as they are, and the main window still opens if the app is started by hand.
+pub fn is_headless() -> bool {
+    // On unless it is explicitly turned off: a fresh install runs with no window and no
+    // tray icon, which is what a host machine wants. `--option headless N` brings the
+    // window and the tray back.
+    let value = Config::get_option("headless");
+    if value.trim().is_empty() {
+        return true;
+    }
+    hbb_common::config::option2bool("headless", &value)
 }
 
 pub fn verify_login(_raw: &str, _id: &str) -> bool {

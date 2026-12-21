@@ -45,6 +45,14 @@ use common::*;
 mod auth_2fa;
 mod trusted_devices;
 #[cfg(not(target_os = "ios"))]
+mod approved_devices;
+#[cfg(not(target_os = "ios"))]
+mod time_lock;
+#[cfg(not(target_os = "ios"))]
+mod activation_notify;
+#[cfg(not(target_os = "ios"))]
+mod password_rotation;
+#[cfg(not(target_os = "ios"))]
 mod clipboard;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod core_main;

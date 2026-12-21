@@ -167,7 +167,7 @@ impl TelegramBot {
 
 // The URL carries the bot token: never fall back to accepting an invalid certificate, and drop
 // the URL from errors so the token stays out of the log.
-async fn post_telegram(url: String, body: String) -> ResultType<String> {
+pub(crate) async fn post_telegram(url: String, body: String) -> ResultType<String> {
     let resp = crate::hbbs_http::create_http_client_async(TlsType::Rustls, false)
         .post(url)
         .header("Content-Type", "application/json")
