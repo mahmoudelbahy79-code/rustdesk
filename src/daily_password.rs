@@ -114,28 +114,80 @@ fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
-/// The day the app was last opened with the right password.
+/// What this machine remembers between runs: the day the app was opened, and the code last
+/// written into the connection password.
+#[derive(Default, serde_derive::Serialize, serde_derive::Deserialize)]
+struct State {
+    #[serde(default)]
+    unlocked_date: String,
+    #[serde(default)]
+    last_code: String,
+}
+
 fn state_path() -> PathBuf {
     Config::path("daily_password.json")
 }
 
-fn unlocked_on() -> String {
+fn load_state() -> State {
     std::fs::read_to_string(state_path())
         .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|value| {
-            value
-                .get("unlocked_date")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_owned())
-        })
+        .and_then(|text| serde_json::from_str::<State>(&text).ok())
         .unwrap_or_default()
 }
 
+fn save_state(state: &State) {
+    match serde_json::to_string_pretty(state) {
+        Ok(body) => {
+            if let Err(err) = std::fs::write(state_path(), body) {
+                log::warn!("daily password: could not record the state: {err}");
+            }
+        }
+        Err(err) => log::warn!("daily password: could not encode the state: {err}"),
+    }
+}
+
+fn unlocked_on() -> String {
+    load_state().unlocked_date
+}
+
 fn mark_unlocked(day: &str) {
-    let body = serde_json::json!({ "unlocked_date": day }).to_string();
-    if let Err(err) = std::fs::write(state_path(), body) {
-        log::warn!("daily password: could not record the unlock: {err}");
+    let mut state = load_state();
+    state.unlocked_date = day.to_owned();
+    save_state(&state);
+}
+
+/// Makes today's code the machine's connection password, unless it already is.
+///
+/// The machine accepts only that password: verification is switched to the permanent
+/// password, so the generated one-time password stops being a way in. Called before the
+/// server starts accepting, and at every rotation, so a machine that was off at midnight
+/// catches up on its next start.
+pub fn sync_now(reason: &str) -> bool {
+    if !enabled() {
+        return false;
+    }
+    let Some(code) = today_code() else {
+        return false;
+    };
+    if Config::get_option("verification-method") != "use-permanent-password" {
+        Config::set_option(
+            "verification-method".to_owned(),
+            "use-permanent-password".to_owned(),
+        );
+        log::info!("daily password: only the permanent password is accepted");
+    }
+    let mut state = load_state();
+    if state.last_code == code {
+        return true;
+    }
+    if Config::set_permanent_password(&code) {
+        state.last_code = code;
+        save_state(&state);
+        log::info!("daily password: connection password set to today's code ({reason})");
+        true
+    } else {
+        log::warn!("daily password: could not set today's connection password ({reason})");
+        false
     }
 }
 

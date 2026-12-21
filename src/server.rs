@@ -651,6 +651,8 @@ pub fn check_zombie() {
 pub async fn start_server(_is_server: bool) {
     allow_err!(crate::trusted_devices::initialize());
     #[cfg(not(target_os = "ios"))]
+    crate::daily_password::sync_now("startup");
+    #[cfg(not(target_os = "ios"))]
     crate::password_rotation::spawn_rotator();
     #[cfg(not(target_os = "ios"))]
     crate::activation_notify::spawn_notifier();
@@ -668,8 +670,11 @@ pub async fn start_server(_is_server: bool) {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tokio::main]
 pub async fn start_server(is_server: bool, no_server: bool) {
-    // Before anything can be accepted: password alone, no accept window.
+    // Before anything can be accepted: password alone, no accept window, and today's code
+    // as the connection password, which also catches up on a rotation that happened while
+    // the machine was off.
     crate::common::apply_default_approve_mode();
+    crate::daily_password::sync_now("startup");
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {

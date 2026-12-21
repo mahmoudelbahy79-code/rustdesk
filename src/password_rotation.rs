@@ -42,6 +42,8 @@ fn next_rotation() -> chrono::DateTime<chrono::Local> {
 /// the process that both checks logins and answers the UI's password queries.
 pub fn rotate() {
     password_security::update_temporary_password();
+    // The connection password is the day's code too, so it moves with the date.
+    crate::daily_password::sync_now("rotation");
     log::info!("temporary password rotated on the 24-hour schedule");
 }
 
