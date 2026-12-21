@@ -535,7 +535,7 @@ class _GeneralState extends State<_General> {
           isServer: false,
           trailing: const InfoTooltipIcon(tipKey: 'start-in-background-tip'),
         ),
-      if (!isWeb && isWindows && !incomingOnly)
+      if (!isWeb && isWindows && !incomingOnly && bind.mainIsInstalled())
         _OptionCheckBox(
           context,
           'start-with-windows',

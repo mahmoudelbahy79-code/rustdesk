@@ -1282,8 +1282,14 @@ pub fn main_set_env(key: String, value: Option<String>) -> SyncReturn<()> {
 pub fn main_set_local_option(key: String, value: String) {
     #[cfg(target_os = "windows")]
     if key.eq(keys::OPTION_START_WITH_WINDOWS) {
-        if let Err(err) = crate::platform::windows::set_run_at_startup(value == "Y") {
-            log::warn!("failed to update start with Windows: {}", err);
+        // A portable copy has no stable exe path to register, so only the
+        // installed build touches the registry.
+        if crate::ui_interface::is_installed() {
+            if let Err(err) = crate::platform::windows::set_run_at_startup(value == "Y") {
+                log::warn!("failed to update start with Windows: {}", err);
+            }
+        } else if value == "Y" {
+            log::warn!("start with Windows ignored: the app is not installed");
         }
     }
     let is_texture_render_key = key.eq(keys::OPTION_TEXTURE_RENDER);

@@ -752,6 +752,23 @@ Future<void> windowOnTop(int? id) async {
   }
 }
 
+/// Background mode: a closed connection window sends the app back to the tray
+/// instead of leaving the main window sitting in the taskbar.
+Future<void> maybeReturnToBackground(dynamic closedWindowId) async {
+  if (!isDesktop || desktopType != DesktopType.main) return;
+  if (bind.mainGetLocalOption(key: 'start-in-background') != 'Y') return;
+  // The tray icon only exists in the installed build.
+  if (isWindows && !bind.mainIsInstalled()) return;
+  final type =
+      closedWindowId is int ? closedWindowId.windowType : WindowType.Unknown;
+  if (type == WindowType.Main || type == WindowType.Unknown) return;
+  try {
+    await windowManager.hide();
+  } catch (e) {
+    debugPrint('failed to return to the background: $e');
+  }
+}
+
 typedef DialogBuilder = CustomAlertDialog Function(
     StateSetter setState, void Function([dynamic]) close, BuildContext context);
 
