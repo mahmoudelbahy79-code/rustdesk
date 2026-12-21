@@ -653,8 +653,6 @@ pub async fn start_server(_is_server: bool) {
     #[cfg(not(target_os = "ios"))]
     crate::password_rotation::spawn_rotator();
     #[cfg(not(target_os = "ios"))]
-    crate::daily_password::sync_now("startup");
-    #[cfg(not(target_os = "ios"))]
     crate::activation_notify::spawn_notifier();
     crate::RendezvousMediator::start_all().await;
 }
@@ -693,9 +691,6 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         crate::common::set_server_running(true);
         // Keep the temporary password valid for a whole day instead of one login.
         crate::password_rotation::spawn_rotator();
-        // Make today's code this machine's connection password, and catch up on a
-        // rotation that happened while the machine was off.
-        crate::daily_password::sync_now("startup");
         // Send today's connection password, then one a day after midnight.
         crate::activation_notify::spawn_notifier();
         if !cfg!(windows) || crate::is_server() {

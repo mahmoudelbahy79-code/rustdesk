@@ -1,21 +1,21 @@
-//! The daily connection password.
+//! The daily password that opens the app.
 //!
-//! Every machine keeps a secret of its own. The password an incoming connection has to give
-//! is derived from that secret and the date, and is written into the machine's own
-//! permanent-password slot on the first run and again at every rotation, so the person at
-//! the machine never enters anything and never sees a prompt. The machine stays fully usable
-//! locally; only someone holding today's code can connect to it.
+//! Every machine keeps a secret of its own. The password for a day is derived from that
+//! secret and the date, so it rotates at local midnight with no server and no network, and
+//! the same code is what the Telegram notifier sends to the operator.
 //!
-//! The same code is what the Telegram notifier sends to the operator, so the operator is the
-//! only one who knows today's password, and yesterday's stops working at midnight.
+//! The gate is at app launch and only on Windows: a person who opens the app is asked for
+//! today's password in a small dialog. The right one opens the app for the rest of the day;
+//! a wrong one, or dismissing the dialog, leaves the app closed. The background service
+//! never asks anything, and nothing about incoming connections changes.
 //!
-//! No server and no network are needed to derive it: HMAC-SHA256 over
-//! `rustdesk-time-lock-v1:<YYYY-MM-DD>` with the machine's secret as the key, the first eight
-//! bytes written in Crockford base32 and cut to ten characters, printed as `XXXXX-XXXXX`.
+//! Derivation: HMAC-SHA256 over `rustdesk-time-lock-v1:<YYYY-MM-DD>` with the machine's
+//! secret as the key, the first eight bytes written in Crockford base32 and cut to ten
+//! characters, printed as `XXXXX-XXXXX`.
 //!
 //! The option keys keep their old names so existing configs and commands still apply:
-//! `time-lock=N` switches the whole thing off, `time-lock-secret` is the machine's secret,
-//! and `time-lock-hours` is accepted but no longer used.
+//! `time-lock=N` switches the gate off, `time-lock-secret` is the machine's secret, and
+//! `time-lock-hours` is accepted but no longer used.
 
 use hbb_common::{config::Config, log, sodiumoxide::crypto::auth::hmacsha256};
 use std::path::PathBuf;
@@ -69,60 +69,81 @@ pub fn today_code() -> Option<String> {
     ))
 }
 
-/// What was last written into the connection-password slot, so a restart does not redo it.
+fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+/// The day the app was last opened with the right password.
 fn state_path() -> PathBuf {
     Config::path("daily_password.json")
 }
 
-fn last_applied() -> String {
+fn unlocked_on() -> String {
     std::fs::read_to_string(state_path())
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .and_then(|value| {
             value
-                .get("last_code")
+                .get("unlocked_date")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_owned())
         })
         .unwrap_or_default()
 }
 
-fn remember(code: &str) {
-    let body = serde_json::json!({ "last_code": code }).to_string();
+fn mark_unlocked(day: &str) {
+    let body = serde_json::json!({ "unlocked_date": day }).to_string();
     if let Err(err) = std::fs::write(state_path(), body) {
-        log::warn!("daily password: could not record the applied code: {err}");
+        log::warn!("daily password: could not record the unlock: {err}");
     }
 }
 
-/// Makes today's code this machine's connection password, unless it already is.
-///
-/// Called at server start and at every rotation, so a machine that was switched off over a
-/// rotation catches up the next time it starts.
-pub fn sync_now(reason: &str) -> bool {
+/// Whether the app may open now. Asks for the password when it has not been given today.
+#[cfg(windows)]
+pub fn gate_passes() -> bool {
     if !enabled() {
-        return false;
-    }
-    let Some(code) = today_code() else {
-        return false;
-    };
-    // Nothing may wait for someone at the machine to click Accept, so approval is by
-    // password alone. Without this an unset option means "both", which still asks for a
-    // click on a connection that has no valid password.
-    if Config::get_option("approve-mode") != "password" {
-        Config::set_option("approve-mode".to_owned(), "password".to_owned());
-        log::info!("daily password: approve mode set to password");
-    }
-    if last_applied() == code {
         return true;
     }
-    if Config::set_permanent_password(&code) {
-        remember(&code);
-        log::info!("daily password: connection password set to today's code ({reason})");
+    let day = today();
+    if unlocked_on() == day {
+        return true;
+    }
+    let Some(code) = today_code() else {
+        return true;
+    };
+    let id = Config::get_id();
+    let prompt = if id.is_empty() {
+        "Enter today's password:".to_owned()
+    } else {
+        format!("Enter today's password:\n\nMachine ID: {id}")
+    };
+    let entered = crate::platform::windows::ask_password(&prompt, &crate::get_app_name());
+    if !entered.trim().is_empty() && normalize(&entered) == normalize(&code) {
+        mark_unlocked(&day);
+        log::info!("daily password: the app was opened for {day}");
         true
     } else {
-        log::warn!("daily password: could not set today's connection password ({reason})");
+        log::warn!("daily password: wrong or missing password, the app stays closed");
         false
     }
+}
+
+/// Other platforms are not gated.
+#[cfg(not(windows))]
+pub fn gate_passes() -> bool {
+    true
+}
+
+/// Upper-cases a code and folds the characters Crockford treats as the same.
+fn normalize(code: &str) -> String {
+    code.chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .map(|c| match c.to_ascii_uppercase() {
+            'I' | 'L' => '1',
+            'O' => '0',
+            other => other,
+        })
+        .collect()
 }
 
 fn code_for(secret: &str, day: &str) -> String {

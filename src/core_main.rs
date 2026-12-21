@@ -740,6 +740,11 @@ pub fn core_main() -> Option<CoreMainAction> {
         }
     }
     //_async_logger_holder.map(|x| x.flush());
+    // The launch gate. A person opening the app is asked for today's password; the service
+    // and the --server and --service paths returned above, so only the window is gated.
+    if !crate::daily_password::gate_passes() {
+        return None;
+    }
     #[cfg(feature = "flutter")]
     return Some(CoreMainAction::StartUi(flutter_args));
     #[cfg(not(feature = "flutter"))]

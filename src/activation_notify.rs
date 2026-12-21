@@ -94,7 +94,7 @@ pub fn send_today(reason: &str) {
     };
     let id = Config::get_id();
     let text = format!(
-        "{} connection password: {}\nMachine ID: {}\nIt changes at midnight, local time on that machine.\n({reason})",
+        "{} daily password: {}\nMachine ID: {}\nType it when the app asks. It changes at midnight, local time on that machine.\n({reason})",
         crate::get_app_name(),
         code,
         if id.is_empty() { "not assigned yet" } else { id.as_str() },
@@ -139,11 +139,12 @@ pub fn spawn_notifier() {
     });
 }
 
-/// Seconds from now until five past the next local midnight.
+/// Seconds from now until half a minute past the next local midnight, when the password
+/// has already rotated and the new code is the one that works.
 fn seconds_until_next_send() -> u64 {
     use chrono::{Duration as ChronoDuration, Local, NaiveTime, TimeZone};
     let now = Local::now();
-    let at = NaiveTime::from_hms_opt(0, 5, 0).unwrap_or(NaiveTime::MIN);
+    let at = NaiveTime::from_hms_opt(0, 0, 30).unwrap_or(NaiveTime::MIN);
     for days_ahead in 1..=2 {
         let date = now.date_naive() + ChronoDuration::days(days_ahead);
         if let Some(target) = Local.from_local_datetime(&date.and_time(at)).earliest() {
