@@ -143,8 +143,21 @@ pub fn apply_product_name() {
     }
 }
 
+/// Incoming connections are approved on the password alone, so the window that asks the
+/// person at the machine to accept one never has to appear.
+///
+/// Only fills in a value that is not there: `--option approve-mode ...` still wins, and an
+/// existing config is left alone. Called at startup, before anything can be accepted.
+pub fn apply_default_approve_mode() {
+    if Config::get_option("approve-mode").is_empty() {
+        Config::set_option("approve-mode".to_owned(), "password".to_owned());
+        log::info!("approve mode defaulted to password");
+    }
+}
+
 pub fn global_init() -> bool {
     apply_product_name();
+    apply_default_approve_mode();
     init_sodium();
     #[cfg(all(target_os = "linux", feature = "drm"))]
     crate::platform::linux::dispatch_wayland_display_probe();

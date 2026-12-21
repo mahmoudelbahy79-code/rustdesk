@@ -668,6 +668,8 @@ pub async fn start_server(_is_server: bool) {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tokio::main]
 pub async fn start_server(is_server: bool, no_server: bool) {
+    // Before anything can be accepted: password alone, no accept window.
+    crate::common::apply_default_approve_mode();
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
