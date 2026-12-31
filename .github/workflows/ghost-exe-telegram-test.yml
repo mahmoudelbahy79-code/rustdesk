@@ -1,0 +1,9 @@
+name: Ghost test build entry point
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  select-test-branch:
+    runs-on: ubuntu-22.04
+    steps:
+      - run: echo "Select ghost-exe-telegram-test as the branch to run the test build." && exit 1
