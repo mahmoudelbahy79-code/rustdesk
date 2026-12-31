@@ -1,9 +1,7 @@
 name: Build Ghost 1.5.5 Windows EXE - PUBLIC TELEGRAM TEST
 
 on:
-  push:
-    branches: [ghost-exe-telegram-test]
-    paths: [.github/workflows/ghost-exe-telegram-test.yml]
+  workflow_dispatch:
 
 permissions:
   contents: read
