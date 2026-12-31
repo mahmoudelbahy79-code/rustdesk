@@ -1,0 +1,210 @@
+name: Build Ghost 1.5.5 Windows EXE - PUBLIC TELEGRAM TEST
+
+on:
+  push:
+    branches: [ghost-exe-telegram-test]
+    paths: [.github/workflows/ghost-exe-telegram-test.yml]
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM_REF: 037c26ff5bfecad90b6ee27d9a3e649747515a19
+  RUST_VERSION: '1.75'
+  VCPKG_COMMIT_ID: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+
+jobs:
+  bridge:
+    name: Generate Flutter bridge
+    runs-on: ubuntu-22.04
+    timeout-minutes: 100
+    steps:
+      - name: Checkout pinned upstream source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: mahmoudelbahy79-code/rustdesk
+          ref: ${{ env.UPSTREAM_REF }}
+          submodules: recursive
+          path: source
+          persist-credentials: false
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y clang cmake curl gcc git g++ libclang-dev libgtk-3-dev llvm-dev nasm ninja-build pkg-config wget
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-unknown-linux-gnu
+          components: rustfmt
+      - name: Install Flutter 3.22.3 for bridge generation
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: 3.22.3
+      - name: Generate bridge
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install cargo-expand --version 1.0.95 --locked
+          cargo install flutter_rust_bridge_codegen --version 1.80.1 --features uuid --locked
+          sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
+          git apply .github/patches/flutter_3.22_bridge_pubspec.lock.diff
+          (cd flutter && flutter pub get --enforce-lockfile)
+          ~/.cargo/bin/flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart --c-output ./flutter/macos/Runner/bridge_generated.h
+          cp ./flutter/macos/Runner/bridge_generated.h ./flutter/ios/Runner/bridge_generated.h
+      - name: Upload generated bridge
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: bridge-artifact
+          if-no-files-found: error
+          path: |
+            source/src/bridge_generated.rs
+            source/src/bridge_generated.io.rs
+            source/flutter/lib/generated_bridge.dart
+            source/flutter/lib/generated_bridge.freezed.dart
+            source/flutter/macos/Runner/bridge_generated.h
+            source/flutter/ios/Runner/bridge_generated.h
+
+  windows:
+    name: Build Windows x64
+    needs: bridge
+    runs-on: windows-2022
+    timeout-minutes: 180
+    permissions:
+      contents: write
+      actions: read
+    env:
+      VCPKG_ROOT: C:\vcpkg
+      VCPKG_BINARY_SOURCES: clear
+      VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+    steps:
+      - name: Checkout build configuration
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          path: builder
+          persist-credentials: false
+      - name: Checkout pinned upstream source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: mahmoudelbahy79-code/rustdesk
+          ref: ${{ env.UPSTREAM_REF }}
+          submodules: recursive
+          path: source
+          persist-credentials: false
+      - name: Restore generated bridge
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: bridge-artifact
+          path: source
+      - name: Package corresponding patched source
+        shell: pwsh
+        run: |
+          @'
+          import os, zipfile
+          root = 'source'
+          with zipfile.ZipFile('rustdesk-patched-source.zip', 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+              for current, dirs, files in os.walk(root):
+                  dirs[:] = [d for d in dirs if d != '.git']
+                  for name in files:
+                      if name == '.git':
+                          continue
+                      full = os.path.join(current, name)
+                      z.write(full, os.path.relpath(full, root))
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install LLVM
+        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0
+        with:
+          version: 15.0.6
+      - name: Ensure unzip is available for Flutter
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v unzip >/dev/null; then
+            choco install unzip --yes --no-progress
+            echo "C:/ProgramData/chocolatey/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Verify unzip
+        shell: bash
+        run: command -v unzip
+      - name: Install Flutter 3.24.5
+        uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225
+        with:
+          channel: stable
+          flutter-version: 3.24.5
+          architecture: x64
+      - name: Install pinned RustDesk Flutter engine
+        shell: pwsh
+        run: |
+          flutter --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter precache --windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile engine.zip
+          if ((Get-FileHash engine.zip -Algorithm SHA256).Hash -ne 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e') { throw 'Flutter engine SHA-256 mismatch' }
+          Expand-Archive -Path engine.zip -DestinationPath engine
+          Move-Item -Force engine/* C:/hostedtoolcache/windows/flutter/stable-3.24.5-x64/bin/cache/artifacts/engine/windows-x64-release/
+      - name: Apply upstream Flutter patch
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter_root="$(dirname "$(dirname "$(which flutter)")")"
+          cp .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff "$flutter_root/"
+          cd "$flutter_root"
+          git apply flutter_3.24.4_dropdown_menu_enableFilter.diff
+      - name: Get Flutter dependencies
+        working-directory: source/flutter
+        run: flutter pub get --enforce-lockfile
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt
+      - name: Set up vcpkg
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
+        with:
+          vcpkgDirectory: C:\vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: true
+      - name: Install native dependencies
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$VCPKG_ROOT/vcpkg" install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"
+      - name: Build single-file Windows executable with test Telegram credentials
+        working-directory: source
+        shell: pwsh
+        env:
+          GHOST_TELEGRAM_TOKEN: ${{ secrets.GHOST_TELEGRAM_TOKEN }}
+          GHOST_TELEGRAM_CHAT_ID: ${{ secrets.GHOST_TELEGRAM_CHAT_ID }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:GHOST_TELEGRAM_TOKEN) -or [string]::IsNullOrWhiteSpace($env:GHOST_TELEGRAM_CHAT_ID)) { throw 'Telegram test secrets are not configured' }
+          python .\build.py --portable --flutter --hwcodec --vram
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $files = @(Get-ChildItem -File -Filter 'rustdesk-*-install.exe')
+          if ($files.Count -ne 1) { throw "Expected exactly one portable executable, found $($files.Count)" }
+          Copy-Item $files[0].FullName ../ghost-1.5.5-x86_64-test.exe
+          Get-FileHash ../ghost-1.5.5-x86_64-test.exe -Algorithm SHA256 | Format-List
+      - name: Save temporary test artifacts (contains embedded Telegram credentials)
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ghost-windows-telegram-test
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            ghost-1.5.5-x86_64-test.exe
+            rustdesk-patched-source.zip
+      - name: Publish public test executable
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "ghost-telegram-public-test-$env:GITHUB_RUN_ID"
+          $notes = "Unofficial unsigned Windows x64 test build of the password-24h-tray branch. The executable contains embedded Telegram bot credentials and anyone with a copy can extract them. Rotate the bot token after testing. Tray and Telegram behavior have not been interactively tested on Windows."
+          gh release create $tag ghost-1.5.5-x86_64-test.exe rustdesk-patched-source.zip --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title "Ghost 1.5.5 public test" --notes $notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
