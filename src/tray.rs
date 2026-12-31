@@ -10,10 +10,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub fn start_tray() {
+    // On Windows, keep the tray process alive in headless and hide-tray modes:
+    // the icon is hidden until a controlled session starts.
+    #[cfg(not(windows))]
     if crate::common::is_headless() {
         log::info!("headless mode: no tray icon");
         return;
     }
+    #[cfg(not(windows))]
     if crate::ui_interface::get_builtin_option(keys::OPTION_HIDE_TRAY) == "Y" {
         #[cfg(not(target_os = "macos"))]
         {
@@ -144,6 +148,11 @@ fn make_tray() -> hbb_common::ResultType<()> {
         use tao::platform::macos::EventLoopExtMacOS;
         event_loop.set_activation_policy(tao::platform::macos::ActivationPolicy::Accessory);
     }
+    // None means unknown: retry a visibility change if it fails.
+    #[cfg(windows)]
+    let mut icon_visible: Option<bool> = None;
+    #[cfg(windows)]
+    let mut desired_visible = false;
     event_loop.run(move |event, _, control_flow| {
         #[cfg(target_os = "macos")]
         if let tao::event::Event::LoopDestroyed = event {
@@ -154,8 +163,8 @@ fn make_tray() -> hbb_common::ResultType<()> {
         );
 
         if let tao::event::Event::NewEvents(tao::event::StartCause::Init) = event {
-            // for fixing https://github.com/rustdesk/rustdesk/discussions/10210#discussioncomment-14600745
-            // so we start tray, but not to show it
+            // Preserve the original hide-tray behavior on non-Windows platforms.
+            #[cfg(not(windows))]
             if crate::ui_interface::get_builtin_option(keys::OPTION_HIDE_TRAY) == "Y" {
                 return;
             }
@@ -178,7 +187,15 @@ fn make_tray() -> hbb_common::ResultType<()> {
             }
             let tray = builder.build();
             match tray {
-                Ok(tray) => _tray_icon = Arc::new(Mutex::new(Some(tray))),
+                Ok(tray) => {
+                    // The builder creates a visible icon; hide it immediately.
+                    #[cfg(windows)]
+                    match tray.set_visible(false) {
+                        Ok(()) => icon_visible = Some(false),
+                        Err(err) => log::error!("Failed to hide tray icon: {}", err),
+                    }
+                    _tray_icon = Arc::new(Mutex::new(Some(tray)));
+                },
                 Err(err) => {
                     log::error!("Failed to create tray icon: {}", err);
                 }
@@ -216,14 +233,9 @@ fn make_tray() -> hbb_common::ResultType<()> {
                     if !crate::platform::uninstall_service(false, false) {
                         *control_flow = ControlFlow::Exit;
                     }
-                    // Still alive, so stopping the service failed or was cancelled
-                    // in the UAC prompt. Show the icon again.
+                    // If stopping was cancelled, restore the correct session state below.
                     #[cfg(windows)]
-                    let _ = _tray_icon
-                        .lock()
-                        .unwrap()
-                        .as_mut()
-                        .map(|t| t.set_visible(true));
+                    { icon_visible = None; }
                 } else if event.id == open_i.id() {
                     open_func();
                 }
@@ -258,6 +270,7 @@ fn make_tray() -> hbb_common::ResultType<()> {
         if let Ok(data) = ipc_receiver.try_recv() {
             match data {
                 Data::ControlledSessionCount(count) => {
+                    desired_visible = count > 0;
                     _tray_icon
                         .lock()
                         .unwrap()
@@ -265,6 +278,16 @@ fn make_tray() -> hbb_common::ResultType<()> {
                         .map(|t| t.set_tooltip(Some(tooltip(count))));
                 }
                 _ => {}
+            }
+        }
+
+        #[cfg(windows)]
+        if icon_visible != Some(desired_visible) {
+            if let Some(tray) = _tray_icon.lock().unwrap().as_mut() {
+                match tray.set_visible(desired_visible) {
+                    Ok(()) => icon_visible = Some(desired_visible),
+                    Err(err) => log::error!("Failed to change tray icon visibility: {}", err),
+                }
             }
         }
     });
