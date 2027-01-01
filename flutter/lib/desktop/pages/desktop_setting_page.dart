@@ -2686,7 +2686,7 @@ class _AboutState extends State<_About> {
                   ).marginSymmetric(vertical: 4.0)),
               InkWell(
                   onTap: () {
-                    launchUrlString('https://rustdesk.com');
+                    launchUrlString('https://ghost-download-v83q.pages.bu.app/');
                   },
                   child: Text(
                     translate('Website'),
